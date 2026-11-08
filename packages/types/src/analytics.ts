@@ -50,6 +50,8 @@ export type TAnalyticsFilterParams = {
   cycle_id?: string;
   module_id?: string;
   label_name?: string;
+  state_ids?: string;
+  exclude_state_ids?: string;
   x_axis?: ChartXAxisProperty;
   y_axis?: ChartYAxisMetric;
   group_by?: ChartXAxisProperty;

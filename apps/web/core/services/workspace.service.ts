@@ -18,6 +18,8 @@ import type {
   IUserProjectsRole,
   IWorkspaceView,
   TIssuesResponse,
+  TBaseIssue,
+  TIssueParams,
   TLink,
   TSearchResponse,
   TSearchEntityRequestPayload,
@@ -284,6 +286,39 @@ export class WorkspaceService extends APIService {
       .catch((error) => {
         throw error?.response?.data;
       });
+  }
+
+  async getAllViewIssues(
+    workspaceSlug: string,
+    params: Partial<Record<TIssueParams, string | boolean>>
+  ): Promise<TBaseIssue[]> {
+    // Export independently of the currently loaded page and its grouping/cursor.
+    const exportParams = { ...params, per_page: "1000" };
+    delete exportParams.cursor;
+    delete exportParams.group_by;
+    delete exportParams.sub_group_by;
+
+    const issues = new Map<string, TBaseIssue>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+
+    do {
+      // Each request depends on the cursor returned by the preceding page.
+      // eslint-disable-next-line no-await-in-loop
+      const response = await this.getViewIssues(workspaceSlug, {
+        ...exportParams,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (!Array.isArray(response.results)) throw new Error("Expected ungrouped work items for export.");
+      for (const issue of response.results) issues.set(issue.id, issue);
+
+      if (!response.next_page_results) break;
+      cursor = response.next_cursor;
+      if (!cursor || cursors.has(cursor)) throw new Error("Could not fetch all work items for export.");
+      cursors.add(cursor);
+    } while (cursor);
+
+    return [...issues.values()];
   }
 
   async getWorkspaceUserProjectsRole(workspaceSlug: string): Promise<IUserProjectsRole> {

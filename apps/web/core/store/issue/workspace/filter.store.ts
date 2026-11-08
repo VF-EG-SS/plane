@@ -36,7 +36,7 @@ export type TBaseFilterStore = IBaseIssueFilterStore & IIssueFilterHelperStore;
 
 export interface IWorkspaceIssuesFilter extends TBaseFilterStore {
   // fetch action
-  fetchFilters: (workspaceSlug: string, viewId: string) => Promise<void>;
+  fetchFilters: (workspaceSlug: string, viewId: string, initialExpression?: TWorkItemFilterExpression) => Promise<void>;
   updateFilterExpression: (workspaceSlug: string, viewId: string, filters: TWorkItemFilterExpression) => Promise<void>;
   updateFilters: (
     workspaceSlug: string,
@@ -149,7 +149,11 @@ export class WorkspaceIssuesFilter extends IssueFilterHelperStore implements IWo
     }
   );
 
-  fetchFilters = async (workspaceSlug: string, viewId: TWorkspaceFilters) => {
+  fetchFilters = async (
+    workspaceSlug: string,
+    viewId: TWorkspaceFilters,
+    initialExpression?: TWorkItemFilterExpression
+  ) => {
     let richFilters: TWorkItemFilterExpression;
     let displayFilters: IIssueDisplayFilterOptions;
     let displayProperties: IIssueDisplayProperties;
@@ -171,13 +175,13 @@ export class WorkspaceIssuesFilter extends IssueFilterHelperStore implements IWo
 
     // Get the view details if the view is not a static view
     if (STATIC_VIEW_TYPES.includes(viewId) === false) {
-      const _filters = await this.issueFilterService.getViewDetails(workspaceSlug, viewId);
-      richFilters = _filters?.rich_filters;
-      displayFilters = this.computedDisplayFilters(_filters?.display_filters, {
+      const savedViewFilters = await this.issueFilterService.getViewDetails(workspaceSlug, viewId);
+      richFilters = savedViewFilters?.rich_filters;
+      displayFilters = this.computedDisplayFilters(savedViewFilters?.display_filters, {
         layout: EIssueLayoutTypes.SPREADSHEET,
         order_by: "-created_at",
       });
-      displayProperties = this.computedDisplayProperties(_filters?.display_properties);
+      displayProperties = this.computedDisplayProperties(savedViewFilters?.display_properties);
     }
 
     // override existing order by if ordered by manual sort_order
@@ -186,7 +190,7 @@ export class WorkspaceIssuesFilter extends IssueFilterHelperStore implements IWo
     }
 
     runInAction(() => {
-      set(this.filters, [viewId, "richFilters"], richFilters);
+      set(this.filters, [viewId, "richFilters"], initialExpression ?? richFilters);
       set(this.filters, [viewId, "displayFilters"], displayFilters);
       set(this.filters, [viewId, "displayProperties"], displayProperties);
       set(this.filters, [viewId, "kanbanFilters"], kanbanFilters);

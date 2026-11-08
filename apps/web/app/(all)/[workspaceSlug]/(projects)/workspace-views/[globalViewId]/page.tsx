@@ -28,7 +28,7 @@ function GlobalViewIssuesPage({ params }: Route.ComponentProps) {
   const pageTitle = currentWorkspace?.name ? `${currentWorkspace?.name} - All Views` : undefined;
 
   // handlers
-  const toggleLoading = (value: boolean) => setIsLoading(value);
+  const toggleLoading = setIsLoading;
   return (
     <>
       <PageHead title={pageTitle} />

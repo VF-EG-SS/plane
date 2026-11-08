@@ -4,12 +4,12 @@
  * See the LICENSE file for details.
  */
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 // plane imports
-import { ALL_ISSUES, ISSUE_DISPLAY_FILTERS_BY_PAGE } from "@plane/constants";
+import { ISSUE_DISPLAY_FILTERS_BY_PAGE } from "@plane/constants";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
 import type { EIssueLayoutTypes, TWorkItemFilterExpression } from "@plane/types";
 import { EIssuesStoreType, STATIC_VIEW_TYPES } from "@plane/types";
@@ -20,6 +20,7 @@ import { WorkspaceIssuesCsvExport } from "@/components/issues/issue-layouts/work
 import { WorkspaceActiveLayout } from "@/components/views/helper";
 import { WorkspaceLevelWorkItemFiltersHOC } from "@/components/work-item-filters/filters-hoc/workspace-level";
 import { WorkItemFiltersRow } from "@/components/work-item-filters/filters-row";
+import { SpreadsheetLayoutLoader } from "@/components/ui/loader/layouts/spreadsheet-layout-loader";
 // hooks
 import { useGlobalView } from "@/hooks/store/use-global-view";
 import { useIssues } from "@/hooks/store/use-issues";
@@ -57,15 +58,18 @@ export const AllIssueLayoutRoot = observer(function AllIssueLayoutRoot(props: Pr
   }, [searchParams]);
   // store hooks
   const {
-    issueMap,
     issuesFilter: { filters, fetchFilters, updateFilterExpression },
-    issues: { clear, groupedIssueIds, fetchIssues, fetchNextIssues },
+    issues: { clear, fetchIssues, fetchNextIssues },
   } = useIssues(EIssuesStoreType.GLOBAL);
   const { fetchAllGlobalViews, getViewDetailsById } = useGlobalView();
   // Derived values
   const viewDetails = globalViewId ? getViewDetailsById(globalViewId) : undefined;
   const workItemFilters = globalViewId ? filters?.[globalViewId] : undefined;
   const activeLayout: EIssueLayoutTypes | undefined = workItemFilters?.displayFilters?.layout;
+  const routeScope = JSON.stringify([workspaceSlug, globalViewId, searchParams.toString()]);
+  const [initializedScope, setInitializedScope] = useState<string>();
+  const [failedScope, setFailedScope] = useState<string>();
+  const issuesLoading = initializedScope !== routeScope && failedScope !== routeScope;
   // Determine initial work item filters based on view type and availability
   const initialWorkItemFilters = useMemo(() => {
     if (!globalViewId) return undefined;
@@ -108,26 +112,50 @@ export const AllIssueLayoutRoot = observer(function AllIssueLayoutRoot(props: Pr
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
 
-  // Fetch issues
-  const { isLoading: issuesLoading } = useSWR(
-    workspaceSlug && globalViewId
-      ? `WORKSPACE_GLOBAL_VIEW_ISSUES_${workspaceSlug}_${globalViewId}_${searchParams.toString()}`
-      : null,
-    async () => {
-      if (workspaceSlug && globalViewId) {
+  // Hydrate filters before mounting their UI or fetching work items. A filter
+  // instance only reads its initial expression when it is first created.
+  useEffect(() => {
+    if (!workspaceSlug || !globalViewId) return;
+    let cancelled = false;
+    const initialize = async () => {
+      try {
+        setInitializedScope(undefined);
+        setFailedScope(undefined);
         clear();
         toggleLoading(true);
-        await fetchFilters(workspaceSlug, globalViewId);
-        if (analyticsFilters) await updateFilterExpression(workspaceSlug, globalViewId, analyticsFilters);
-        await fetchIssues(workspaceSlug, globalViewId, groupedIssueIds ? "mutation" : "init-loader", {
+        await fetchFilters(workspaceSlug, globalViewId, analyticsFilters);
+        if (cancelled) return;
+        await fetchIssues(workspaceSlug, globalViewId, "init-loader", {
           canGroup: false,
           perPageCount: 100,
         });
-        toggleLoading(false);
+        if (!cancelled) setInitializedScope(routeScope);
+      } catch (error: unknown) {
+        if (!cancelled) {
+          console.error("Failed to initialize workspace work items", error);
+          setFailedScope(routeScope);
+        }
+      } finally {
+        if (!cancelled) toggleLoading(false);
       }
-    },
-    { revalidateIfStale: false, revalidateOnFocus: false }
-  );
+    };
+    void initialize();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceSlug, globalViewId, routeScope, analyticsFilters, clear, fetchFilters, fetchIssues, toggleLoading]);
+
+  if (failedScope === routeScope) {
+    return (
+      <EmptyStateDetailed
+        title="Could not load work items"
+        description="Please refresh the page to try again."
+        assetKey="view"
+      />
+    );
+  }
+
+  if (issuesLoading) return <SpreadsheetLayoutLoader />;
 
   // Empty state
   if (!isLoading && !globalViewsLoading && !issuesLoading && !viewDetails && !isDefaultView) {
@@ -151,6 +179,8 @@ export const AllIssueLayoutRoot = observer(function AllIssueLayoutRoot(props: Pr
   return (
     <IssuesStoreContext.Provider value={EIssuesStoreType.GLOBAL}>
       <WorkspaceLevelWorkItemFiltersHOC
+        key={routeScope}
+        showOnMount
         enableSaveView
         saveViewOptions={{
           label: "Save as",
@@ -171,8 +201,8 @@ export const AllIssueLayoutRoot = observer(function AllIssueLayoutRoot(props: Pr
                   filter={globalWorkItemsFilter}
                   actions={
                     <WorkspaceIssuesCsvExport
-                      issueIds={groupedIssueIds?.[ALL_ISSUES] ?? []}
-                      issueMap={issueMap}
+                      viewId={globalViewId}
+                      disabled={isLoading || globalViewsLoading || issuesLoading}
                       workspaceSlug={workspaceSlug}
                     />
                   }

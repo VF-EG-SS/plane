@@ -10,7 +10,21 @@ from plane.db.models import Issue, IssueLabel, Label, Project, ProjectMember, St
 
 @pytest.mark.contract
 @pytest.mark.django_db
-def test_bug_label_breakdown_only_counts_bug_work_items(session_client, workspace, create_user):
+@pytest.mark.parametrize(
+    "included,excluded,expected",
+    [
+        ([], [], {"high": 1, "low": 1}),
+        (["todo"], [], {"high": 1}),
+        (["todo", "done"], [], {"high": 1, "low": 1}),
+        ([], ["done"], {"high": 1}),
+        (["todo", "done"], ["done"], {"high": 1}),
+        (["todo"], ["todo"], {}),
+        ([], ["todo", "done"], {}),
+    ],
+)
+def test_bug_label_breakdown_only_counts_bug_work_items(
+    session_client, workspace, create_user, included, excluded, expected
+):
     project = Project.objects.create(
         name="Bug analytics",
         identifier="BUG",
@@ -61,3 +75,30 @@ def test_bug_label_breakdown_only_counts_bug_work_items(session_client, workspac
         ],
         "schema": {},
     }
+
+    bug_issue.priority = "high"
+    bug_issue.save()
+    completed_bug = Issue.objects.create(
+        name="Fixed bug", project=project, workspace=workspace, state=done,
+        priority="low", created_by=create_user,
+    )
+    IssueLabel.objects.create(issue=completed_bug, label=bug_label, project=project, workspace=workspace)
+    states = {"todo": todo.id, "done": done.id}
+    response = session_client.get(
+        f"/api/workspaces/{workspace.slug}/advance-analytics-charts/",
+        {
+            "type": "custom-work-items",
+            "x_axis": "PRIORITY",
+            "label_name": "bug",
+            "state_ids": ",".join(str(states[name]) for name in included),
+            "exclude_state_ids": ",".join(str(states[name]) for name in excluded),
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert {datum["key"]: datum["count"] for datum in response.data["data"]} == expected
+
+    invalid_response = session_client.get(
+        f"/api/workspaces/{workspace.slug}/advance-analytics-charts/",
+        {"type": "custom-work-items", "state_ids": "invalid"},
+    )
+    assert invalid_response.status_code == status.HTTP_400_BAD_REQUEST

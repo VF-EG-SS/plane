@@ -4,6 +4,7 @@
 
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework import serializers
 from typing import Dict, List, Any
 from django.db.models import QuerySet, Q, Count
 from django.http import HttpRequest
@@ -308,6 +309,15 @@ class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
                     labels__name__iexact=label_name,
                     label_issue__deleted_at__isnull=True,
                 ).distinct()
+
+            for parameter in ("state_ids", "exclude_state_ids"):
+                raw_ids = request.GET.get(parameter)
+                if raw_ids:
+                    state_ids = serializers.ListField(child=serializers.UUIDField()).run_validation(raw_ids.split(","))
+                    if parameter == "state_ids":
+                        queryset = queryset.filter(state_id__in=state_ids)
+                    else:
+                        queryset = queryset.exclude(state_id__in=state_ids)
 
             # Apply date range filter if available
             if self.filters["chart_period_range"]:

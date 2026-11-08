@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -16,6 +16,7 @@ import { PieChart } from "@plane/propel/charts/pie-chart";
 import { EmptyStateCompact } from "@plane/propel/empty-state";
 import type { IChartResponse } from "@plane/types";
 import { ChartXAxisProperty } from "@plane/types";
+import { CustomSearchSelect } from "@plane/ui";
 // plane web imports
 import AnalyticsSectionWrapper from "@/components/analytics/analytics-section-wrapper";
 import { useAnalytics } from "@/hooks/store/use-analytics";
@@ -36,6 +37,7 @@ type TBreakdownDatum = {
 type TBreakdownChartProps = {
   bugLabelIds: string[];
   xAxis: ChartXAxisProperty.PRIORITY | ChartXAxisProperty.STATES;
+  filterByState?: boolean;
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -49,22 +51,59 @@ const PRIORITY_COLORS: Record<string, string> = {
 const analyticsService = new AnalyticsService();
 
 const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownChartProps) {
-  const { bugLabelIds, xAxis } = props;
+  const { bugLabelIds, xAxis, filterByState = false } = props;
+  const [includedStates, setIncludedStates] = useState<string[]>([]);
+  const [excludedStates, setExcludedStates] = useState<string[]>([]);
   const router = useAppRouter();
   const params = useParams();
   const { resolvedTheme } = useTheme();
   const workspaceSlug = params.workspaceSlug.toString();
   const { selectedDuration, selectedProjects, selectedCycle, selectedModule, isPeekView, isEpic } = useAnalytics();
   const { workspaceStates } = useProjectState();
+  const visibleStates = useMemo(
+    () =>
+      (workspaceStates ?? []).filter(
+        (state) => selectedProjects.length === 0 || selectedProjects.includes(state.project_id)
+      ),
+    [workspaceStates, selectedProjects]
+  );
+  const stateNames = Array.from(new Set(visibleStates.map((state) => state.name)));
+  const includedStateIds = visibleStates
+    .filter((state) => includedStates.includes(state.name))
+    .map((state) => state.id);
+  const excludedStateIds = visibleStates
+    .filter((state) => excludedStates.includes(state.name))
+    .map((state) => state.id);
+  const matchingStateIds = visibleStates
+    .filter(
+      (state) =>
+        (includedStates.length === 0 || includedStates.includes(state.name)) && !excludedStates.includes(state.name)
+    )
+    .map((state) => state.id);
 
   const { data: chartResponse, isLoading } = useSWR(
-    `bug-breakdown-${xAxis}-${workspaceSlug}-${selectedDuration}-${selectedProjects}-${selectedCycle}-${selectedModule}-${isPeekView}-${isEpic}`,
+    [
+      "bug-breakdown",
+      xAxis,
+      workspaceSlug,
+      selectedDuration,
+      selectedProjects,
+      selectedCycle,
+      selectedModule,
+      isPeekView,
+      isEpic,
+      filterByState,
+      includedStateIds,
+      excludedStateIds,
+    ],
     () =>
       analyticsService.getAdvanceAnalyticsCharts<IChartResponse>(
         workspaceSlug,
         "custom-work-items",
         {
           label_name: "bug",
+          ...(filterByState && includedStateIds.length > 0 ? { state_ids: includedStateIds.join(",") } : {}),
+          ...(filterByState && excludedStateIds.length > 0 ? { exclude_state_ids: excludedStateIds.join(",") } : {}),
           ...(selectedProjects.length > 0 ? { project_ids: selectedProjects.join(",") } : {}),
           ...(selectedCycle ? { cycle_id: selectedCycle } : {}),
           ...(selectedModule ? { module_id: selectedModule } : {}),
@@ -76,8 +115,11 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
   );
 
   const chartData = useMemo(
-    () => (chartResponse?.data ?? []) as Omit<TBreakdownDatum, "filterValues">[],
-    [chartResponse]
+    () =>
+      (filterByState && includedStates.length > 0 && includedStateIds.length === 0
+        ? []
+        : (chartResponse?.data ?? [])) as Omit<TBreakdownDatum, "filterValues">[],
+    [chartResponse, filterByState, includedStates.length, includedStateIds.length]
   );
 
   const breakdownData = useMemo<TBreakdownDatum[]>(() => {
@@ -93,9 +135,6 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
       });
     }
 
-    const visibleStates = (workspaceStates ?? []).filter(
-      (state) => selectedProjects.length === 0 || selectedProjects.includes(state.project_id)
-    );
     const chartDataByStateId = new Map(chartData.map((datum) => [datum.key, datum]));
     const groupedStates = new Map<string, TBreakdownDatum>();
 
@@ -125,10 +164,13 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
     });
 
     return Array.from(groupedStates.values());
-  }, [chartData, selectedProjects, workspaceStates, xAxis]);
+  }, [chartData, visibleStates, xAxis]);
 
   const total = useMemo(() => breakdownData.reduce((sum, datum) => sum + datum.count, 0), [breakdownData]);
-  const colors = CHART_COLOR_PALETTES[0]?.[resolvedTheme === "dark" ? "dark" : "light"] ?? [];
+  const colors = useMemo(
+    () => CHART_COLOR_PALETTES[0]?.[resolvedTheme === "dark" ? "dark" : "light"] ?? [],
+    [resolvedTheme]
+  );
   const cells = useMemo(
     () =>
       breakdownData.map((datum, index) => ({
@@ -147,6 +189,9 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
 
       const conditions = [
         { property: "label_id" as const, operator: "in" as const, value: bugLabelIds },
+        ...(filterByState && (includedStates.length > 0 || excludedStates.length > 0)
+          ? [{ property: "state_id" as const, operator: "in" as const, value: matchingStateIds }]
+          : []),
         {
           property: xAxis === ChartXAxisProperty.STATES ? ("state_id" as const) : ("priority" as const),
           operator: "in" as const,
@@ -166,15 +211,62 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
       const searchParams = new URLSearchParams({ analytics_filters: JSON.stringify(filters) });
       router.push(`/${workspaceSlug}/workspace-views/all-issues?${searchParams.toString()}`);
     },
-    [bugLabelIds, router, selectedCycle, selectedModule, selectedProjects, workspaceSlug, xAxis]
+    [
+      bugLabelIds,
+      router,
+      selectedCycle,
+      selectedModule,
+      selectedProjects,
+      workspaceSlug,
+      xAxis,
+      filterByState,
+      includedStates,
+      excludedStates,
+      matchingStateIds,
+    ]
   );
 
-  const title = xAxis === ChartXAxisProperty.STATES ? "Bug work items by state" : "Bug work items by priority";
+  const title = filterByState
+    ? "Bug priority percentages by state"
+    : xAxis === ChartXAxisProperty.STATES
+      ? "Bug work items by state"
+      : "Bug work items by priority";
 
   return (
     <div className="rounded-lg border border-subtle bg-layer-1 p-4">
       <h2 className="text-14 font-medium">{title}</h2>
       <p className="mt-1 text-12 text-tertiary">Select a slice or percentage to view those work items.</p>
+      {filterByState && (
+        <div className="mt-4 flex flex-wrap gap-3">
+          <CustomSearchSelect
+            multiple
+            value={includedStates}
+            onChange={(value: string[]) => setIncludedStates(value)}
+            label={`Include states: ${includedStates.join(", ") || "All"}`}
+            options={stateNames.map((name) => ({
+              value: name,
+              query: name,
+              content: name,
+              disabled: excludedStates.includes(name),
+            }))}
+          />
+          <CustomSearchSelect
+            multiple
+            value={excludedStates}
+            onChange={(value: string[]) => setExcludedStates(value)}
+            label={`Exclude states: ${excludedStates.join(", ") || "None"}`}
+            options={stateNames.map((name) => ({
+              value: name,
+              query: name,
+              content: name,
+              disabled: includedStates.includes(name),
+            }))}
+          />
+          <p className="w-full text-12 text-tertiary">
+            States selected in one dropdown are unavailable in the other. Clear selections to reset.
+          </p>
+        </div>
+      )}
       {isLoading ? (
         <ChartLoader />
       ) : total > 0 ? (
@@ -182,7 +274,7 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
           <PieChart
             className="h-64 w-full"
             dataKey="count"
-            data={breakdownData}
+            data={breakdownData.map(({ key, name, count }) => ({ key, name, count }))}
             cells={cells}
             innerRadius="52%"
             outerRadius="78%"
@@ -227,7 +319,7 @@ const BugBreakdownChart = observer(function BugBreakdownChart(props: TBreakdownC
           assetKey="priority"
           assetClassName="size-16"
           rootClassName="mt-4 border border-subtle px-4 py-10"
-          title="No work items with the Bug label yet"
+          title={filterByState ? "No Bug work items match the selected states" : "No work items with the Bug label yet"}
         />
       )}
     </div>
@@ -250,6 +342,7 @@ export const BugWorkItemsBreakdown = observer(function BugWorkItemsBreakdown() {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <BugBreakdownChart bugLabelIds={bugLabelIds} xAxis={ChartXAxisProperty.STATES} />
         <BugBreakdownChart bugLabelIds={bugLabelIds} xAxis={ChartXAxisProperty.PRIORITY} />
+        <BugBreakdownChart bugLabelIds={bugLabelIds} xAxis={ChartXAxisProperty.PRIORITY} filterByState />
       </div>
     </AnalyticsSectionWrapper>
   );
