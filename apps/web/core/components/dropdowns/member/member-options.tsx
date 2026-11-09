@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { useDropdownInputFocus } from "@plane/hooks";
 import { useEffect, useRef, useState } from "react";
 import type { Placement } from "@popperjs/core";
 import { observer } from "mobx-react";
@@ -79,12 +80,11 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
     ],
   });
 
+  useDropdownInputFocus(inputRef, isOpen && !isMobile);
+
   useEffect(() => {
     if (isOpen) {
       onDropdownOpen?.();
-      if (!isMobile) {
-        inputRef.current?.focus();
-      }
     }
   }, [isOpen, isMobile, onDropdownOpen]);
 
@@ -141,6 +141,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
       as="ul"
       className="fixed z-50"
       data-prevent-outside-click
+      data-outside-click-owner={referenceElement?.id}
       static
       ref={setPopperElement}
       style={{
@@ -158,6 +159,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
         <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
           <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
           <Combobox.Input
+            onMouseDown={(event) => event.stopPropagation()}
             as="input"
             ref={inputRef}
             className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
@@ -213,6 +215,6 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
         </div>
       </div>
     </Combobox.Options>,
-    document.body
+    referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
   );
 });

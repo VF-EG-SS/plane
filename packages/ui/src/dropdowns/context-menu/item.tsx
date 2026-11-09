@@ -112,43 +112,23 @@ export function ContextMenuItem(props: ContextMenuItemProps) {
     }
   };
 
-  // Handle keyboard navigation for nested items
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isNestedOpen || !hasNestedItems) return;
-
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setActiveNestedIndex((prev) => (prev + 1) % renderedNestedItems.length);
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setActiveNestedIndex((prev) => (prev - 1 + renderedNestedItems.length) % renderedNestedItems.length);
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        const nestedItem = renderedNestedItems[activeNestedIndex];
-        if (!nestedItem.disabled) {
-          handleNestedItemClick(nestedItem);
-        }
-      }
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        closeNestedMenu();
-      }
-    };
-
-    if (isNestedOpen && nestedMenuRef.current) {
-      const menuElement = nestedMenuRef.current;
-      menuElement.addEventListener("keydown", handleKeyDown);
-      // Ensure the menu can receive keyboard events
-      menuElement.setAttribute("tabindex", "-1");
-      menuElement.focus();
-      return () => {
-        menuElement.removeEventListener("keydown", handleKeyDown);
-      };
+  const handleNestedKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (renderedNestedItems.length === 0) return;
+    if (!["ArrowDown", "ArrowUp", "Enter", "ArrowLeft", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "ArrowDown") setActiveNestedIndex((index) => (index + 1) % renderedNestedItems.length);
+    if (event.key === "ArrowUp")
+      setActiveNestedIndex((index) => (index - 1 + renderedNestedItems.length) % renderedNestedItems.length);
+    if (event.key === "Enter") {
+      const nestedItem = renderedNestedItems[activeNestedIndex];
+      if (nestedItem && !nestedItem.disabled) handleNestedItemClick(nestedItem);
     }
-  }, [isNestedOpen, activeNestedIndex, renderedNestedItems, hasNestedItems, closeNestedMenu]);
+    if (event.key === "ArrowLeft" || event.key === "Escape") {
+      closeNestedMenu();
+      referenceElement?.focus();
+    }
+  };
 
   if (item.shouldRender === false) return null;
 
@@ -199,7 +179,13 @@ export function ContextMenuItem(props: ContextMenuItemProps) {
             className="fixed z-[35] min-w-[12rem] overflow-hidden rounded-md border-[0.5px] border-subtle-1 bg-surface-1 px-2 py-2.5 text-11"
             data-context-submenu="true"
           >
-            <div ref={nestedMenuRef} className="vertical-scrollbar scrollbar-sm max-h-72 overflow-y-scroll">
+            <div
+              role="menu"
+              onKeyDown={handleNestedKeyDown}
+              tabIndex={-1}
+              ref={nestedMenuRef}
+              className="vertical-scrollbar scrollbar-sm max-h-72 overflow-y-scroll"
+            >
               {renderedNestedItems.map((nestedItem, index) => (
                 <button
                   key={nestedItem.key}

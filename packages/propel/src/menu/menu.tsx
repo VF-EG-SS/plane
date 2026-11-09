@@ -56,7 +56,7 @@ function MenuItem(props: TMenuItemProps) {
         className
       )}
       onClick={(e) => {
-        close();
+        e.stopPropagation();
         onClick?.(e);
         submenuContext?.closeSubmenu();
       }}
@@ -104,31 +104,22 @@ function Menu(props: TMenuProps) {
       submenuClosersRef.current.delete(closeSubmenu);
     };
   }, []);
-  const openDropdown = () => {
-    setIsOpen(true);
-  };
-
-  const closeDropdown = React.useCallback(() => {
-    if (isOpen) {
+  const onOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    handleOpenChange(open);
+    if (!open) {
       closeAllSubmenus();
       onMenuClose?.();
     }
-    setIsOpen(false);
-  }, [isOpen, closeAllSubmenus, onMenuClose]);
+  };
 
-  const handleMenuButtonClick = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
+  const handleMenuButtonClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    e.preventDefault();
-    if (isOpen) {
-      closeDropdown();
-    } else {
-      openDropdown();
-    }
-    if (menuButtonOnClick) menuButtonOnClick();
+    menuButtonOnClick?.();
   };
 
   return (
-    <BaseMenu.Root openOnHover={openOnHover} onOpenChange={handleOpenChange}>
+    <BaseMenu.Root openOnHover={openOnHover} onOpenChange={onOpenChange}>
       {customButton ? (
         <BaseMenu.Trigger
           type="button"
@@ -194,6 +185,7 @@ function Menu(props: TMenuProps) {
               },
               optionsClassName
             )}
+            onClick={(event) => event.stopPropagation()}
             data-main-menu="true"
           >
             <MenuContext.Provider value={{ closeAllSubmenus, registerSubmenu }}>{children}</MenuContext.Provider>

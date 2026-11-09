@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { useDropdownInputFocus } from "@plane/hooks";
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import type { Placement } from "@popperjs/core";
 import { observer } from "mobx-react";
@@ -46,25 +48,29 @@ export const CycleOptions = observer(function CycleOptions(props: CycleOptionsPr
   const { t } = useTranslation();
   //state hooks
   const [query, setQuery] = useState("");
-  const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
+  const [popperElement, setPopperElement] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   // store hooks
   const { workspaceSlug } = useParams();
   const { getProjectCycleIds, fetchAllCycles, getCycleById } = useCycle();
   const { isMobile } = usePlatformOS();
 
+  useDropdownInputFocus(inputRef, isOpen && !isMobile);
+
   useEffect(() => {
     if (isOpen) {
       onOpen();
-      if (!isMobile) {
-        inputRef.current && inputRef.current.focus();
-      }
     }
   }, [isOpen, isMobile]);
 
   // popper-js init
-  const { styles, attributes } = usePopper(referenceElement, popperElement, {
+  const {
+    styles,
+    attributes,
+    state: popperState,
+  } = usePopper(referenceElement, popperElement, {
     placement: placement ?? "bottom-start",
+    strategy: "fixed",
     modifiers: [
       {
         name: "preventOverflow",
@@ -124,17 +130,22 @@ export const CycleOptions = observer(function CycleOptions(props: CycleOptionsPr
   const filteredOptions =
     query === "" ? options : options?.filter((o) => o.query.toLowerCase().includes(query.toLowerCase()));
 
-  return (
-    <Combobox.Options modal={false} as="ul" className="fixed z-10" static>
-      <div
-        className="my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2.5 text-11 shadow-raised-200 focus:outline-none"
-        ref={setPopperElement}
-        style={styles.popper}
-        {...attributes.popper}
-      >
+  return createPortal(
+    <Combobox.Options
+      modal={false}
+      as="ul"
+      className="fixed z-50"
+      static
+      data-outside-click-owner={referenceElement?.id}
+      ref={setPopperElement}
+      style={{ ...styles.popper, visibility: popperState?.elements.popper === popperElement ? "visible" : "hidden" }}
+      {...attributes.popper}
+    >
+      <div className="my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2.5 text-11 shadow-raised-200 focus:outline-none">
         <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
           <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
           <Combobox.Input
+            onMouseDown={(event) => event.stopPropagation()}
             as="input"
             ref={inputRef}
             className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
@@ -175,6 +186,7 @@ export const CycleOptions = observer(function CycleOptions(props: CycleOptionsPr
           )}
         </div>
       </div>
-    </Combobox.Options>
+    </Combobox.Options>,
+    referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
   );
 });

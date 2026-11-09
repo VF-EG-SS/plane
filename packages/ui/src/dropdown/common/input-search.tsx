@@ -4,8 +4,9 @@
  * See the LICENSE file for details.
  */
 
+import { useDropdownInputFocus } from "@plane/hooks";
 import { Combobox } from "@headlessui/react";
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import { SearchOutline } from "@makeplane/propel/icons";
 // helpers
 import { cn } from "../../utils";
@@ -34,12 +35,7 @@ export function InputSearch(props: IInputSearch) {
     }
   };
 
-  useEffect(() => {
-    if (isOpen && !isMobile) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-      inputRef.current && inputRef.current.focus();
-    }
-  }, [isOpen, isMobile]);
+  useDropdownInputFocus(inputRef, isOpen && !isMobile);
 
   return (
     <div
@@ -50,6 +46,7 @@ export function InputSearch(props: IInputSearch) {
     >
       {inputIcon ? <>{inputIcon}</> : <SearchOutline className="h-4 w-4 text-tertiary" aria-hidden="true" />}
       <Combobox.Input
+        onMouseDown={(event) => event.stopPropagation()}
         as="input"
         ref={inputRef}
         className={cn(

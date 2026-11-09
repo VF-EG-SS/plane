@@ -265,6 +265,7 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
       as="ul"
       className={renderInPortal ? "fixed z-50" : "absolute z-50"}
       data-prevent-outside-click
+      data-outside-click-owner={referenceElement?.id}
       static
       ref={setPopperElement}
       style={{
@@ -292,7 +293,12 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
     </Combobox.Options>
   );
 
-  const Options = renderInPortal ? createPortal(comboOptions, document.body) : comboOptions;
+  const Options = renderInPortal
+    ? createPortal(
+        comboOptions,
+        referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
+      )
+    : comboOptions;
 
   return (
     // oxlint-disable-next-line jsx_a11y/no-static-element-interactions

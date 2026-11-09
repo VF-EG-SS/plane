@@ -68,3 +68,29 @@ The commit added Storybook examples in `packages/ui/src/dropdowns/custom-menu.st
 4. Repeat near viewport edges, after scrolling, and with an outside click or Escape. Check that the panel closes and focus remains usable.
 
 The original fix was checked with the UI and web builds and browser interaction against the regression stories. Any newly changed component still needs its own screen-level verification. `pnpm --filter=@plane/ui storybook` starts Storybook on port 6006 in a normal development environment; on this Windows machine, `pnpm.cmd` may be needed when PowerShell blocks `pnpm.ps1`.
+
+## Follow-up: scrolling, outside interactions, and search
+
+The dashboard source audit found the inner-element positioning pattern still present in priority, estimate, project, cycle, module, intake state, the two work-item label selectors, the detail label picker, and the alternate shared `Dropdown`. These now position the actual options element with Popper, hide it until measured, and portal into the closest dialog panel or the document. State, member, date and date-range portal targets also honor the closest dialog. Popper's existing scroll listeners keep the panel attached to its trigger as scrolling ancestors move; scrolling the options list does not dismiss it.
+
+The shared outside detector defaults to capture and handles mouse and touch, including targets that stop bubbling and text-node targets. Explicit `false` prevention markers no longer suppress dismissal. New menu and picker portals identify their trigger with `data-outside-click-owner={referenceElement?.id}`. The detector follows those trigger IDs through nested portals, preserving interactions with owned children while dismissing on unrelated picker panels. Legacy unscoped prevention markers remain supported; prefer ownership markers for new picker portals.
+
+Searchable selects focus the search field on opening, clear it on closing, and call lifecycle callbacks once per transition. Single selections close through `onChange`, covering keyboard selection too. Arrow keys open shared selects; Escape and Tab dismiss them. Dashboard Enter handlers leave an already-open combobox's selection to Headless UI. The Base UI search uses `Combobox.Input`, keeps internal search state even when an observer callback is supplied, and leaves filtering to the wrapper to avoid filtering labels twice against option IDs.
+
+Regression coverage in `packages/ui/tests/menu-dismissal.test.tsx` includes search editing, filtering, query reset, keyboard selection, outside dismissal, nested pickers, and a real Popper update after a scrolling ancestor moves the trigger. These jsdom checks verify events and positioning updates with mocked geometry; they do not replace a live dashboard walkthrough for clipping, transformed containers, focus traps, and viewport edges.
+
+### Browser follow-up: physical pointer activation
+
+Click-only jsdom tests missed two physical-pointer failures. Lazy `ComboDropDown` placeholders could be replaced between pointer entry and activation, losing the first click. The real combobox trigger now stays mounted even when older callers request `renderByDefault={false}`. `CustomMenu` now records whether it was open before pointerdown; Headless UI's mouse pointerdown opens the menu before click capture runs, so testing the current open value during capture immediately closed the opening menu. Ordinary actions menus explicitly use `modal={false}` so opening them does not make dashboard siblings inert.
+
+Rebuild shared packages before screen checks: the web app imports `@plane/ui` from `dist`, so passing tests against source does not establish which code the browser is running. For a running dashboard, use `tsdown --no-clean` to avoid removing modules from its active dependency graph. A build that removes output files can require a Vite restart.
+
+Chromium verification on the local work-item board now covers a first physical click on the state picker, filtering to Done, outside dismissal, and a 50px scroll of its ancestor: both trigger and panel moved by exactly -50px. The sidebar actions menu opens after physical activation, closes on an outside click, reopens, and closes on Escape even when focus remains on an outside link. The regression suite now includes those physical-pointer and outside-focus cases. A separate undefined rejection was observed during board loading alongside an intake-state API 404; the menu checks do not establish that every dashboard request succeeds.
+
+### Search follow-up: use real clicks, typing, and clearing
+
+A programmatic input fill concealed a focus bug: `Combobox.Options` cancels bubbling mouse-down events, including events originating in its search field. Search inputs inside those panels now stop mouse-down propagation so the browser can focus the input and place its caret. `useDropdownInputFocus` also waits until Popper reveals a panel before focusing its search field, and cancels pending focus when the picker closes.
+
+For query-only dropdowns, Headless UI's automatic `onChange(null)` when the input becomes empty must not be interpreted as a selection. The shared `useComboboxSearchChange` records the native empty-input event and ignores only null changes emitted while that same event is dispatching. Checking the native event's phase preserves subsequent explicit None selections and avoids relying on microtask ordering, which differs between jsdom and Chromium event listeners.
+
+Chromium checks now click and type into state, priority, and member search fields, clear them with Ctrl+A and Backspace, test an unmatched query, and restore the original options. Searching and clearing issue fields emitted no work-item mutation requests. Regression tests cover uncanceled input mouse-down, visible-panel focus and cleanup, query clearing in all three shared wrappers, and explicit null-option selection.

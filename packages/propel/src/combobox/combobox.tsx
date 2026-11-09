@@ -82,6 +82,7 @@ function ComboboxRoot({
 
   return (
     <BaseCombobox.Root
+      filter={null}
       value={value}
       defaultValue={defaultValue}
       onValueChange={handleValueChange}
@@ -130,11 +131,8 @@ function ComboboxOptions({
 
   const setSearchQuery = React.useCallback(
     (query: string) => {
-      if (onSearchQueryChange) {
-        onSearchQueryChange(query);
-      } else {
-        setInternalSearchQuery(query);
-      }
+      setInternalSearchQuery(query);
+      onSearchQueryChange?.(query);
     },
     [onSearchQueryChange]
   );
@@ -166,7 +164,7 @@ function ComboboxOptions({
       const textContent = getTextContent(child.props.children);
       const value = child.props.value || "";
 
-      const searchLower = searchQuery.toLowerCase();
+      const searchLower = searchQuery.trim().toLowerCase();
       return textContent.toLowerCase().includes(searchLower) || String(value).toLowerCase().includes(searchLower);
     });
   }, [children, searchQuery, showSearch]);
@@ -182,7 +180,7 @@ function ComboboxOptions({
             {showSearch && (
               <div className="relative">
                 <SearchOutline className="absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-placeholder" />
-                <input
+                <BaseCombobox.Input
                   type="text"
                   placeholder={searchPlaceholder}
                   value={searchQuery}

@@ -191,6 +191,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
             as="ul"
             className="fixed z-50"
             data-prevent-outside-click
+            data-outside-click-owner={referenceElement?.id}
             static
             ref={setPopperElement}
             style={{
@@ -222,7 +223,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
               />
             </div>
           </Combobox.Options>,
-          document.body
+          referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
         )}
     </ComboDropDown>
   );

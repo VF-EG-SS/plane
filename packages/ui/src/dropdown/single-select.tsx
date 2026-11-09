@@ -7,10 +7,12 @@
 import { Combobox } from "@headlessui/react";
 import { sortBy } from "lodash-es";
 import React, { useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePopper } from "react-popper";
 // plane imports
 import { useOutsideClickDetector } from "@plane/hooks";
 // local imports
+import { useComboboxSearchChange } from "../hooks/use-combobox-search-change";
 import { useDropdownKeyPressed } from "../hooks/use-dropdown-key-pressed";
 import { cn } from "../utils";
 import { DropdownButton } from "./common";
@@ -49,15 +51,20 @@ export function Dropdown(props: ISingleSelectDropdown) {
   // states
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
+  const [popperElement, setPopperElement] = useState<HTMLElement | null>(null);
   // refs
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   // popper-js refs
   const [referenceElement, setReferenceElement] = useState<HTMLButtonElement | null>(null);
 
   // popper-js init
-  const { styles, attributes } = usePopper(referenceElement, popperElement, {
+  const {
+    styles,
+    attributes,
+    state: popperState,
+  } = usePopper(referenceElement, popperElement, {
     placement: placement ?? "bottom-start",
+    strategy: "fixed",
     modifiers: [
       {
         name: "preventOverflow",
@@ -72,11 +79,13 @@ export function Dropdown(props: ISingleSelectDropdown) {
   const toggleDropdown = () => {
     if (!isOpen) onOpen?.();
     setIsOpen((prevIsOpen) => !prevIsOpen);
-    if (isOpen) onClose?.();
+    if (isOpen) {
+      setQuery("");
+      onClose?.();
+    }
   };
 
-  const handleOnClick = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
-    e.stopPropagation();
+  const handleOnClick = () => {
     toggleDropdown();
   };
 
@@ -108,20 +117,23 @@ export function Dropdown(props: ISingleSelectDropdown) {
   }, [query, options]);
 
   // hooks
-  const handleKeyDown = useDropdownKeyPressed(toggleDropdown, handleClose);
+  const handleKeyDown = useDropdownKeyPressed(() => {
+    if (!isOpen) toggleDropdown();
+  }, handleClose);
 
   useOutsideClickDetector(dropdownRef, handleClose, true);
+
+  const searchChange = useComboboxSearchChange((selected: string | null) => {
+    if (selected !== null) onChange(selected);
+    handleClose();
+  });
 
   return (
     <Combobox
       as="div"
       ref={dropdownRef}
       value={value}
-      // Headless UI v2 widens a non-multiple Combobox to `T | null`. v1 never emitted
-      // null, so drop it here and keep this component's non-nullable onChange contract.
-      onChange={(selected) => {
-        if (selected !== null) onChange(selected);
-      }}
+      {...searchChange}
       className={cn(
         "h-full",
         typeof containerClassName === "function" ? containerClassName(isOpen) : containerClassName
@@ -140,36 +152,47 @@ export function Dropdown(props: ISingleSelectDropdown) {
         buttonContainerClassName={buttonContainerClassName}
         disabled={disabled}
       />
-      {isOpen && (
-        <Combobox.Options as="ul" className="fixed z-10" static>
-          <div
-            className={cn(
-              "my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2 text-11 shadow-raised-200 focus:outline-none",
-              optionsContainerClassName
-            )}
+      {isOpen &&
+        createPortal(
+          <Combobox.Options
+            modal={false}
+            as="ul"
+            className="fixed z-50"
+            static
+            data-outside-click-owner={referenceElement?.id}
             ref={setPopperElement}
-            style={styles.popper}
+            style={{
+              ...styles.popper,
+              visibility: popperState?.elements.popper === popperElement ? "visible" : "hidden",
+            }}
             {...attributes.popper}
           >
-            <DropdownOptions
-              isOpen={isOpen}
-              query={query}
-              setQuery={setQuery}
-              inputIcon={inputIcon}
-              inputPlaceholder={inputPlaceholder}
-              inputClassName={inputClassName}
-              inputContainerClassName={inputContainerClassName}
-              disableSearch={disableSearch}
-              keyExtractor={keyExtractor}
-              options={sortedOptions}
-              value={value}
-              renderItem={renderItem}
-              loader={loader}
-              handleClose={handleClose}
-            />
-          </div>
-        </Combobox.Options>
-      )}
+            <div
+              className={cn(
+                "my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2 text-11 shadow-raised-200 focus:outline-none",
+                optionsContainerClassName
+              )}
+            >
+              <DropdownOptions
+                isOpen={isOpen}
+                query={query}
+                setQuery={setQuery}
+                inputIcon={inputIcon}
+                inputPlaceholder={inputPlaceholder}
+                inputClassName={inputClassName}
+                inputContainerClassName={inputContainerClassName}
+                disableSearch={disableSearch}
+                keyExtractor={keyExtractor}
+                options={sortedOptions}
+                value={value}
+                renderItem={renderItem}
+                loader={loader}
+                handleClose={handleClose}
+              />
+            </div>
+          </Combobox.Options>,
+          referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
+        )}
     </Combobox>
   );
 }

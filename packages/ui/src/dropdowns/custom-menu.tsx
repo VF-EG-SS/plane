@@ -56,6 +56,9 @@ const MenuContext = React.createContext<{
   registerSubmenu: (closeSubmenu: () => void) => () => void;
   closeDropdown: () => void;
   portalContainer: HTMLElement | null;
+  closeOnSelect: boolean;
+  cancelHoverClose: () => void;
+  scheduleHoverClose: () => void;
 } | null>(null);
 
 function MenuStateSync({
@@ -104,9 +107,9 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
     menuButtonOnClick,
     onMenuClose,
     tabIndex,
-    closeOnSelect,
+    closeOnSelect = true,
     openOnHover = false,
-    useCaptureForOutsideClick = false,
+    useCaptureForOutsideClick = true,
   } = props;
 
   const [referenceElement, setReferenceElement] = React.useState<HTMLButtonElement | null>(null);
@@ -116,6 +119,12 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
   const dropdownRef = React.useRef<HTMLDivElement | null>(null);
   const headlessCloseRef = React.useRef<(() => void) | null>(null);
   const isOpenRef = React.useRef(false);
+  const openBeforePointerDown = React.useRef<boolean | null>(null);
+  const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelHoverClose = React.useCallback(() => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
+  React.useEffect(() => cancelHoverClose, [cancelHoverClose]);
   const submenuClosersRef = React.useRef<Set<() => void>>(new Set());
 
   const {
@@ -126,6 +135,10 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
     placement: placement ?? "auto",
     strategy: "fixed",
   });
+
+  React.useEffect(() => {
+    if (isOpen) popperElement?.focus();
+  }, [isOpen, popperElement]);
 
   const closeAllSubmenus = React.useCallback(() => {
     submenuClosersRef.current.forEach((closeSubmenu) => closeSubmenu());
@@ -138,21 +151,17 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
     };
   }, []);
 
-  const handleOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (isOpenRef.current === open) return;
-      isOpenRef.current = open;
-      setIsOpen(open);
-      if (!open) {
-        closeAllSubmenus();
-        onMenuClose?.();
-      }
-    },
-    [closeAllSubmenus, onMenuClose]
-  );
+  const handleOpenChange = React.useCallback((open: boolean) => {
+    // A nested combobox can take over Headless UI's menu stack.
+    // Explicit dismissal handlers close the visible menu and its nested pickers.
+    if (!open) return;
+    if (isOpenRef.current === open) return;
+    isOpenRef.current = open;
+    setIsOpen(open);
+  }, []);
 
   const openDropdown = () => {
-    if (!isOpen) {
+    if (!disabled && !isOpen) {
       referenceElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })
       );
@@ -161,69 +170,66 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
 
   const closeDropdown = React.useCallback(() => {
     headlessCloseRef.current?.();
-    handleOpenChange(false);
-  }, [handleOpenChange]);
+    if (isOpenRef.current) {
+      isOpenRef.current = false;
+      setIsOpen(false);
+      closeAllSubmenus();
+      onMenuClose?.();
+    }
+  }, [closeAllSubmenus, onMenuClose]);
 
-  const handleOnClick = () => {
-    if (closeOnSelect) closeDropdown();
-  };
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeDropdown();
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [isOpen, closeDropdown]);
 
   const handleMenuButtonClick = () => {
+    // Headless UI toggles on pointerdown for a mouse. Use the state from before
+    // that press, otherwise the opening click immediately closes the menu again.
+    if (openBeforePointerDown.current ?? isOpenRef.current) closeDropdown();
+    openBeforePointerDown.current = null;
     menuButtonOnClick?.();
   };
 
   const handleMouseEnter = () => {
+    cancelHoverClose();
     if (openOnHover) openDropdown();
   };
 
-  const handleMouseLeave = () => {
-    if (openOnHover && isOpen) {
-      setTimeout(() => {
-        // Only close if menu is still open
-        if (isOpen) {
-          closeDropdown();
-        }
-      }, 150); // Small delay to allow moving to submenu
+  const handleMouseLeave = React.useCallback(() => {
+    cancelHoverClose();
+    if (openOnHover && isOpenRef.current) {
+      hoverTimer.current = setTimeout(closeDropdown, 150);
     }
-  };
+  }, [cancelHoverClose, openOnHover, closeDropdown]);
 
   useOutsideClickDetector(dropdownRef, closeDropdown, useCaptureForOutsideClick);
 
-  // Custom handler for submenu portal clicks
-  React.useEffect(() => {
-    const handleDocumentClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      const isSubmenuClick = target.closest('[data-prevent-outside-click="true"]');
-      const isMainMenuClick = dropdownRef.current?.contains(target);
-
-      // If it's a submenu click or main menu click, don't close
-      if (isSubmenuClick || isMainMenuClick) {
-        return;
-      }
-
-      // If menu is open and it's an outside click, close it
-      if (isOpen) {
-        closeDropdown();
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener("mousedown", handleDocumentClick, useCaptureForOutsideClick);
-
-      return () => {
-        document.removeEventListener("mousedown", handleDocumentClick, useCaptureForOutsideClick);
-      };
-    }
-  }, [isOpen, closeDropdown, useCaptureForOutsideClick]);
-
   const menuContextValue = React.useMemo(
-    () => ({ closeAllSubmenus, registerSubmenu, closeDropdown, portalContainer: popperElement }),
-    [closeAllSubmenus, registerSubmenu, closeDropdown, popperElement]
+    () => ({
+      closeAllSubmenus,
+      registerSubmenu,
+      closeDropdown,
+      portalContainer: popperElement,
+      closeOnSelect,
+      cancelHoverClose,
+      scheduleHoverClose: handleMouseLeave,
+    }),
+    [closeAllSubmenus, registerSubmenu, closeDropdown, popperElement, closeOnSelect, handleMouseLeave, cancelHoverClose]
   );
 
   let menuItems = (
     <Menu.Items
+      modal={false}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") closeDropdown();
+      }}
       data-prevent-outside-click={!!portalElement}
+      data-outside-click-owner={referenceElement?.id}
       ref={setPopperElement}
       style={{
         ...styles.popper,
@@ -263,12 +269,18 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
       ref={dropdownRef}
       tabIndex={tabIndex}
       className={cn("relative w-min text-left", className)}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") closeDropdown();
+      }}
+      onPointerDownCapture={(event) => {
+        if (referenceElement?.contains(event.target as Node)) {
+          openBeforePointerDown.current = isOpenRef.current;
+        }
+      }}
       role="presentation"
       onClick={(e) => {
         e.stopPropagation();
         // Headless UI handles the menu click before this cancels the parent link.
-        e.preventDefault();
-        if (!referenceElement?.contains(e.target as Node)) handleOnClick();
       }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -331,7 +343,7 @@ function CustomMenu(props: ICustomMenuDropdownProps) {
               )}
             </>
           )}
-          {open && menuItems}
+          {isOpen && menuItems}
         </>
       )}
     </Menu>
@@ -468,22 +480,11 @@ function SubMenu(props: ICustomSubMenuProps) {
               contentClassName
             )}
             data-prevent-outside-click="true"
-            onMouseEnter={() => {
-              // Notify parent menu that we're hovering over submenu
-              const mainMenuElement = document.querySelector('[data-main-menu="true"]');
-              if (mainMenuElement) {
-                const mouseEnterEvent = new MouseEvent("mouseenter", { bubbles: true });
-                mainMenuElement.dispatchEvent(mouseEnterEvent);
-              }
-            }}
-            onMouseLeave={() => {
-              // Notify parent menu that we're leaving submenu
-              const mainMenuElement = document.querySelector('[data-main-menu="true"]');
-              if (mainMenuElement) {
-                const mouseLeaveEvent = new MouseEvent("mouseleave", { bubbles: true });
-                mainMenuElement.dispatchEvent(mouseLeaveEvent);
-              }
-            }}
+            data-outside-click-owner={
+              menuContext?.portalContainer?.getAttribute("data-outside-click-owner") ?? undefined
+            }
+            onMouseEnter={menuContext?.cancelHoverClose}
+            onMouseLeave={menuContext?.scheduleHoverClose}
           >
             <SubMenuContext.Provider value={subMenuContextValue}>{children}</SubMenuContext.Provider>
           </div>
@@ -499,32 +500,29 @@ function MenuItem(props: ICustomMenuItemProps) {
   const menuContext = React.useContext(MenuContext);
 
   return (
-    <Menu.Item as={React.Fragment} disabled={disabled}>
-      {({ active, close }) => (
-        <button
-          type="button"
-          className={cn(
-            "w-full truncate rounded-sm px-1 py-1.5 text-left text-secondary select-none",
-            {
-              "bg-layer-transparent-hover": active && !disabled,
-              "text-placeholder": disabled,
-            },
-            className
-          )}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-            onClick?.(e);
-            menuContext?.closeDropdown();
-            // Close submenu if this item is inside a submenu
-            submenuContext?.closeSubmenu();
-          }}
-          disabled={disabled}
-        >
-          {children}
-        </button>
-      )}
+    <Menu.Item
+      as="button"
+      type="button"
+      disabled={disabled}
+      className={({ active }) =>
+        cn(
+          "w-full truncate rounded-sm px-1 py-1.5 text-left text-secondary select-none",
+          { "bg-layer-transparent-hover": active && !disabled, "text-placeholder": disabled },
+          className
+        )
+      }
+      onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        onClick?.(event);
+        if (menuContext?.closeOnSelect !== false) {
+          menuContext?.closeDropdown();
+          submenuContext?.closeSubmenu();
+        } else {
+          event.preventDefault();
+        }
+      }}
+    >
+      {children}
     </Menu.Item>
   );
 }

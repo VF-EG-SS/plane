@@ -111,8 +111,8 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
       const contextMenuWidth = contextMenu.clientWidth;
       const contextMenuHeight = contextMenu.clientHeight;
 
-      const clickX = e?.pageX || 0;
-      const clickY = e?.pageY || 0;
+      const clickX = e.clientX;
+      const clickY = e.clientY;
 
       // check if there's enough space at the bottom, otherwise show at the top
       let top = clickY;
@@ -142,7 +142,7 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
   // handle keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
+      if (!isOpen || e.defaultPrevented || renderedItems.length === 0) return;
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -171,7 +171,7 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
 
   // Custom handler for nested menu portal clicks
   React.useEffect(() => {
-    const handleDocumentClick = (event: MouseEvent) => {
+    const handleDocumentClick = (event: Event) => {
       const target = event.target as HTMLElement;
 
       // Check if the click is on a nested menu element
@@ -195,8 +195,10 @@ function ContextMenuWithoutPortal(props: ContextMenuProps) {
     if (isOpen) {
       // Use capture phase to ensure we handle the event before other handlers
       document.addEventListener("mousedown", handleDocumentClick, true);
+      document.addEventListener("touchstart", handleDocumentClick, true);
       return () => {
         document.removeEventListener("mousedown", handleDocumentClick, true);
+        document.removeEventListener("touchstart", handleDocumentClick, true);
       };
     }
   }, [isOpen, handleClose]);

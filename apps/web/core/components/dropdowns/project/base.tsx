@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { observer } from "mobx-react";
@@ -78,15 +79,20 @@ export const ProjectDropdownBase = observer(function ProjectDropdownBase(props: 
   const inputRef = useRef<HTMLInputElement | null>(null);
   // popper-js refs
   const [referenceElement, setReferenceElement] = useState<HTMLButtonElement | null>(null);
-  const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
+  const [popperElement, setPopperElement] = useState<HTMLElement | null>(null);
   // states
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   // plane hooks
   const { t } = useTranslation();
   // popper-js init
-  const { styles, attributes } = usePopper(referenceElement, popperElement, {
+  const {
+    styles,
+    attributes,
+    state: popperState,
+  } = usePopper(referenceElement, popperElement, {
     placement: placement ?? "bottom-start",
+    strategy: "fixed",
     modifiers: [
       {
         name: "preventOverflow",
@@ -233,62 +239,72 @@ export const ProjectDropdownBase = observer(function ProjectDropdownBase(props: 
       renderByDefault={renderByDefault}
       multiple={multiple}
     >
-      {isOpen && (
-        <Combobox.Options modal={false} as="ul" className="fixed z-10" static>
-          <div
-            className="my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2.5 text-11 shadow-raised-200 focus:outline-none"
+      {isOpen &&
+        createPortal(
+          <Combobox.Options
+            modal={false}
+            as="ul"
+            className="fixed z-50"
+            static
+            data-outside-click-owner={referenceElement?.id}
             ref={setPopperElement}
-            style={styles.popper}
+            style={{
+              ...styles.popper,
+              visibility: popperState?.elements.popper === popperElement ? "visible" : "hidden",
+            }}
             {...attributes.popper}
           >
-            <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
-              <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
-              <Combobox.Input
-                as="input"
-                ref={inputRef}
-                className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("search")}
-                displayValue={(assigned: any) => assigned?.name}
-                onKeyDown={searchInputKeyDown}
-              />
-            </div>
-            <div className="mt-2 max-h-48 space-y-1 overflow-y-scroll">
-              {filteredOptions ? (
-                filteredOptions.length > 0 ? (
-                  filteredOptions.map((option) => {
-                    if (!option) return;
-                    return (
-                      <Combobox.Option
-                        as="li"
-                        key={option.value}
-                        value={option.value}
-                        className={({ active, selected }) =>
-                          `flex w-full cursor-pointer items-center justify-between gap-2 truncate rounded-sm px-1 py-1.5 select-none ${
-                            active ? "bg-layer-transparent-hover" : ""
-                          } ${selected ? "text-primary" : "text-secondary"}`
-                        }
-                      >
-                        {({ selected }) => (
-                          <>
-                            <span className="flex-grow truncate">{option.content}</span>
-                            {selected && <TickOutline className="h-3.5 w-3.5 flex-shrink-0" />}
-                          </>
-                        )}
-                      </Combobox.Option>
-                    );
-                  })
+            <div className="my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2.5 text-11 shadow-raised-200 focus:outline-none">
+              <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
+                <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
+                <Combobox.Input
+                  onMouseDown={(event) => event.stopPropagation()}
+                  as="input"
+                  ref={inputRef}
+                  className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("search")}
+                  displayValue={(assigned: any) => assigned?.name}
+                  onKeyDown={searchInputKeyDown}
+                />
+              </div>
+              <div className="mt-2 max-h-48 space-y-1 overflow-y-scroll">
+                {filteredOptions ? (
+                  filteredOptions.length > 0 ? (
+                    filteredOptions.map((option) => {
+                      if (!option) return;
+                      return (
+                        <Combobox.Option
+                          as="li"
+                          key={option.value}
+                          value={option.value}
+                          className={({ active, selected }) =>
+                            `flex w-full cursor-pointer items-center justify-between gap-2 truncate rounded-sm px-1 py-1.5 select-none ${
+                              active ? "bg-layer-transparent-hover" : ""
+                            } ${selected ? "text-primary" : "text-secondary"}`
+                          }
+                        >
+                          {({ selected }) => (
+                            <>
+                              <span className="flex-grow truncate">{option.content}</span>
+                              {selected && <TickOutline className="h-3.5 w-3.5 flex-shrink-0" />}
+                            </>
+                          )}
+                        </Combobox.Option>
+                      );
+                    })
+                  ) : (
+                    <p className="px-1.5 py-1 text-placeholder italic">{t("no_matching_results")}</p>
+                  )
                 ) : (
-                  <p className="px-1.5 py-1 text-placeholder italic">{t("no_matching_results")}</p>
-                )
-              ) : (
-                <p className="px-1.5 py-1 text-placeholder italic">{t("loading")}</p>
-              )}
+                  <p className="px-1.5 py-1 text-placeholder italic">{t("loading")}</p>
+                )}
+              </div>
             </div>
-          </div>
-        </Combobox.Options>
-      )}
+          </Combobox.Options>,
+          referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
+        )}
     </ComboDropDown>
   );
 });

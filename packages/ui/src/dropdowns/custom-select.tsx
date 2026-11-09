@@ -84,6 +84,11 @@ function CustomSelect(props: ICustomSelectProps) {
         }}
         className={cn("relative flex-shrink-0 text-left", className)}
         onKeyDown={handleKeyDown}
+        onKeyDownCapture={(event) => {
+          if (event.key === "Escape" || event.key === "Tab") closeDropdown();
+          if (!disabled && event.target === referenceElement && (event.key === "ArrowDown" || event.key === "ArrowUp"))
+            openDropdown();
+        }}
         disabled={disabled}
       >
         <>
@@ -126,9 +131,11 @@ function CustomSelect(props: ICustomSelectProps) {
         {isOpen &&
           createPortal(
             <Combobox.Options
+              static
               modal={false}
               as="ul"
               data-prevent-outside-click
+              data-outside-click-owner={referenceElement?.id}
               ref={setPopperElement}
               style={{
                 ...styles.popper,

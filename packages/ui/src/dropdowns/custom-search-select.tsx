@@ -9,10 +9,11 @@ import { ChevronDownOutline, InfoOutline, SearchOutline, TickOutline } from "@ma
 import React, { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePopper } from "react-popper";
-import { useOutsideClickDetector } from "@plane/hooks";
+import { useDropdownInputFocus, useOutsideClickDetector } from "@plane/hooks";
 // plane imports
 // local imports
 import { Tooltip } from "@plane/propel/tooltip";
+import { useComboboxSearchChange } from "../hooks/use-combobox-search-change";
 import { useDropdownKeyDown } from "../hooks/use-dropdown-key-down";
 import { cn } from "../utils";
 import type { ICustomSearchSelectProps } from "./helper";
@@ -47,6 +48,8 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
   const [referenceElement, setReferenceElement] = useState<HTMLButtonElement | null>(null);
   const [popperElement, setPopperElement] = useState<HTMLElement | null>(null);
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const openRef = useRef(defaultOpen);
   const dialogPortalTarget = referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']");
   // refs
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -61,26 +64,39 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
   });
 
   const filteredOptions =
-    query === "" ? options : options?.filter((option) => option.query.toLowerCase().includes(query.toLowerCase()));
+    query === ""
+      ? options
+      : options?.filter((option) => option.query.trim().toLowerCase().includes(query.trim().toLowerCase()));
+
+  const searchChange = useComboboxSearchChange((nextValue: string | string[]) => {
+    onChange(nextValue);
+    if (!multiple) closeDropdown();
+  });
 
   const comboboxProps: any = {
     value,
-    onChange,
+    ...searchChange,
     disabled,
   };
 
   if (multiple) comboboxProps.multiple = true;
 
   const openDropdown = () => {
+    if (disabled || openRef.current) return;
+    openRef.current = true;
     setIsOpen(true);
-    if (referenceElement) referenceElement.focus();
-    if (onOpen) onOpen();
+    onOpen?.();
   };
 
   const closeDropdown = () => {
+    if (!openRef.current) return;
+    openRef.current = false;
     setIsOpen(false);
-    onClose && onClose();
+    setQuery("");
+    onClose?.();
   };
+
+  useDropdownInputFocus(inputRef, isOpen);
 
   const handleKeyDown = useDropdownKeyDown(openDropdown, closeDropdown, isOpen);
   useOutsideClickDetector(dropdownRef, closeDropdown);
@@ -97,11 +113,14 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
       tabIndex={tabIndex}
       className={cn("relative flex-shrink-0 text-left", className)}
       onKeyDown={handleKeyDown}
+      onKeyDownCapture={(event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key === "Escape" || event.key === "Tab") closeDropdown();
+        if (!disabled && event.target === referenceElement && (event.key === "ArrowDown" || event.key === "ArrowUp"))
+          openDropdown();
+      }}
       {...comboboxProps}
     >
-      {({ open }: { open: boolean }) => {
-        if (open && onOpen) onOpen();
-
+      {() => {
         return (
           <>
             {customButton ? (
@@ -152,6 +171,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
                   modal={false}
                   as="ul"
                   data-prevent-outside-click
+                  data-outside-click-owner={referenceElement?.id}
                   static
                   ref={setPopperElement}
                   style={{
@@ -170,11 +190,12 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
                     <div className="mx-2 flex items-center gap-1.5 rounded-sm border border-subtle px-2">
                       <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
                       <Combobox.Input
+                        onMouseDown={(event) => event.stopPropagation()}
+                        ref={inputRef}
                         className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Search"
-                        displayValue={(assigned: any) => assigned?.name}
                       />
                     </div>
                     <div

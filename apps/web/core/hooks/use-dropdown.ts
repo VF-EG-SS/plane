@@ -4,9 +4,8 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect } from "react";
 // plane helpers
-import { useOutsideClickDetector } from "@plane/hooks";
+import { useDropdownInputFocus, useOutsideClickDetector } from "@plane/hooks";
 // hooks
 import { useDropdownKeyDown } from "@/hooks/use-dropdown-key-down";
 import { usePlatformOS } from "./use-platform-os";
@@ -50,12 +49,18 @@ export const useDropdown = (args: TArguments) => {
 
   // toggle the dropdown, call the onOpen callback if the dropdown is closed, and call the onClose callback if the dropdown is open
   const toggleDropdown = () => {
-    if (!isOpen) onOpen?.();
-    setIsOpen((prevIsOpen) => !prevIsOpen);
-    if (isOpen) onClose?.();
+    if (isOpen) handleClose();
+    else {
+      onOpen?.();
+      setIsOpen(true);
+    }
   };
 
-  const handleKeyDown = useDropdownKeyDown(toggleDropdown, handleClose);
+  const onEnter = () => {
+    // Let Combobox.Input select its active option before the event reaches the root.
+    if (!isOpen) toggleDropdown();
+  };
+  const handleKeyDown = useDropdownKeyDown(onEnter, handleClose);
 
   /**
    * @description toggle the dropdown on click
@@ -67,12 +72,7 @@ export const useDropdown = (args: TArguments) => {
   // close the dropdown when the user clicks outside of the dropdown
   useOutsideClickDetector(dropdownRef, handleClose);
 
-  // focus the search input when the dropdown is open
-  useEffect(() => {
-    if (isOpen && inputRef?.current && !isMobile) {
-      inputRef.current.focus();
-    }
-  }, [inputRef, isOpen, isMobile]);
+  useDropdownInputFocus(inputRef, isOpen && !isMobile);
 
   return {
     handleClose,

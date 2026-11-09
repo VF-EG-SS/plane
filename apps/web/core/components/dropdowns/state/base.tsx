@@ -4,11 +4,12 @@
  * See the LICENSE file for details.
  */
 
+import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { usePopper } from "react-popper";
-import { Combobox, Portal } from "@headlessui/react";
+import { Combobox } from "@headlessui/react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { StateGroupIcon } from "@plane/propel/icons";
@@ -218,13 +219,14 @@ export const WorkItemStateDropdownBase = observer(function WorkItemStateDropdown
       button={comboButton}
       renderByDefault={renderByDefault}
     >
-      {isOpen && (
-        <Portal>
+      {isOpen &&
+        createPortal(
           <Combobox.Options
             modal={false}
             as="ul"
             className="fixed z-50"
             data-prevent-outside-click
+            data-outside-click-owner={referenceElement?.id}
             static
             ref={setPopperElement}
             style={{
@@ -237,6 +239,7 @@ export const WorkItemStateDropdownBase = observer(function WorkItemStateDropdown
               <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
                 <SearchOutline className="h-3.5 w-3.5 text-placeholder" />
                 <Combobox.Input
+                  onMouseDown={(event) => event.stopPropagation()}
                   as="input"
                   ref={inputRef}
                   className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
@@ -267,9 +270,9 @@ export const WorkItemStateDropdownBase = observer(function WorkItemStateDropdown
                 )}
               </div>
             </div>
-          </Combobox.Options>
-        </Portal>
-      )}
+          </Combobox.Options>,
+          referenceElement?.closest<HTMLElement>("[data-plane-modal-panel], [role='dialog']") ?? document.body
+        )}
     </ComboDropDown>
   );
 });
